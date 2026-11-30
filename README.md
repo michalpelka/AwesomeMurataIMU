@@ -193,6 +193,26 @@ the gyro's zero offset. Roll and pitch are held against gravity (Mahony
 filter); yaw has no magnetometer to correct it and drifts slowly. Press **r**
 to reset the orientation and **q** to quit.
 
+The text panel also shows live gyro (bias removed) and acceleration with |a|,
+the measured gyro bias, temperature, the board's UTC time, sample count and
+CRC errors. Top right, in colour: PPS **LOCKED** (green), **HOLDOVER**
+(orange) or **NO LOCK** (red), how long it has been in that state, and how
+often lock was lost. These are tracked by the viewer from the `gps_status`
+flags, so the duration counts from the viewer's start if lock was already
+there.
+
+### `log_csv.py`: log to CSV
+
+```sh
+python3 log_csv.py --port $PORT                              # until Ctrl-C, to imu_<UTC time>.csv
+python3 log_csv.py --port $PORT --out run1.csv --duration 60
+```
+
+One row per sample: `timestamp_us` (as in the packet), rate in °/s,
+acceleration in m/s², temperature in °C and the raw `gps_status` byte. The
+file is flushed once a second, and a status line shows the sample rate, CRC
+errors and GPS status.
+
 ## Packet format
 
 Each packet is 39 bytes, packed little-endian (`<BQ3i3iiBB` in Python):

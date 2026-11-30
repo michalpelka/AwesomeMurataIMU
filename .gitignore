@@ -1,2 +1,13 @@
 build/
 cmake-build-*/
+
+# Python venv created in the repo root
+bin/
+lib/
+include/
+share/
+pyvenv.cfg
+__pycache__/
+
+# CSV logs from log_csv.py
+imu_*.csv
