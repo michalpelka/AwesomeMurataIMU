@@ -201,6 +201,11 @@ often lock was lost. These are tracked by the viewer from the `gps_status`
 flags, so the duration counts from the viewer's start if lock was already
 there.
 
+The **Start logging** button (or **l**) writes every sample to a new
+`imu_<UTC time>.csv` in the current directory, in the same format as
+`log_csv.py`; press it again to stop. The file name and row count are shown
+next to the button.
+
 ### `log_csv.py`: log to CSV
 
 ```sh

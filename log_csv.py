@@ -25,6 +25,19 @@ HEADER = ['timestamp_us', 'rate_x_dps', 'rate_y_dps', 'rate_z_dps',
           'acc_x_ms2', 'acc_y_ms2', 'acc_z_ms2', 'temp_c', 'gps_status']
 
 
+def csv_row(fields):
+    """One CSV row, in physical units, from an unpacked packet."""
+    _, ts, rx, ry, rz, ax, ay, az, temp, gps_status, _ = fields
+    return [ts,
+            f'{rx / SENSITIVITY_RATE:.6f}', f'{ry / SENSITIVITY_RATE:.6f}', f'{rz / SENSITIVITY_RATE:.6f}',
+            f'{ax / SENSITIVITY_ACC:.6f}', f'{ay / SENSITIVITY_ACC:.6f}', f'{az / SENSITIVITY_ACC:.6f}',
+            f'{temp / 100:.2f}', gps_status]
+
+
+def default_filename():
+    return datetime.datetime.now(datetime.UTC).strftime('imu_%Y%m%d_%H%M%S.csv')
+
+
 def packets(ser, stats):
     """Yield unpacked packets that pass the CRC check."""
     buf = b''
@@ -54,7 +67,7 @@ def main():
     parser.add_argument('--duration', type=float, help='Seconds to log (default: until Ctrl-C)')
     args = parser.parse_args()
 
-    out = args.out or datetime.datetime.now(datetime.UTC).strftime('imu_%Y%m%d_%H%M%S.csv')
+    out = args.out or default_filename()
     ser = serial.Serial(args.port, timeout=1)
     # Drop stale data: packets left in the USB/OS buffers from an earlier
     # session can be seconds old, and reset_input_buffer() does not catch them all.
@@ -73,13 +86,10 @@ def main():
         w = csv.writer(f)
         w.writerow(HEADER)
         try:
-            for _, ts, rx, ry, rz, ax, ay, az, temp, gps_status, _ in packets(ser, stats):
-                w.writerow([ts,
-                            f'{rx / SENSITIVITY_RATE:.6f}', f'{ry / SENSITIVITY_RATE:.6f}', f'{rz / SENSITIVITY_RATE:.6f}',
-                            f'{ax / SENSITIVITY_ACC:.6f}', f'{ay / SENSITIVITY_ACC:.6f}', f'{az / SENSITIVITY_ACC:.6f}',
-                            f'{temp / 100:.2f}', gps_status])
+            for fields in packets(ser, stats):
+                w.writerow(csv_row(fields))
                 count += 1
-                last_status = gps_status
+                last_status = fields[9]
 
                 now = time.monotonic()
                 if now >= next_report:

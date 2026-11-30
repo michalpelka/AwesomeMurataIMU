@@ -13,6 +13,7 @@ Keep the board still for the first 2 s while the gyro bias is measured.
 """
 
 import argparse
+import csv
 import datetime
 import math
 import struct
@@ -23,7 +24,10 @@ import numpy as np
 import serial
 import matplotlib.pyplot as plt
 import matplotlib.animation as animation
+from matplotlib.widgets import Button
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+from log_csv import HEADER, csv_row, default_filename
 
 from test_viz import (PKT_FMT, PKT_SIZE, SYNC_BYTE, SENSITIVITY_RATE,
                       SENSITIVITY_ACC, GPS_TIME_VALID, GPS_PPS_OK, crc8, gps_status_text)
@@ -63,6 +67,27 @@ class OrientationReader(threading.Thread):
         self.pps_since_us = None    # board time of the last change of that state
         self.pps_losses = 0         # locked -> holdover transitions
         self._rate_start = None
+        # CSV logging, toggled from the GUI; rows are written in the reader thread
+        self.log_file = None
+        self.log_writer = None
+        self.log_path = None
+        self.log_rows = 0
+
+    def start_log(self):
+        with self.lock:
+            if self.log_file:
+                return
+            self.log_path = default_filename()
+            self.log_file = open(self.log_path, 'w', newline='')
+            self.log_writer = csv.writer(self.log_file)
+            self.log_writer.writerow(HEADER)
+            self.log_rows = 0
+
+    def stop_log(self):
+        with self.lock:
+            if self.log_file:
+                self.log_file.close()
+                self.log_file = self.log_writer = None
 
     def reset(self):
         with self.lock:
@@ -103,6 +128,11 @@ class OrientationReader(threading.Thread):
         self.last_us = ts
 
         with self.lock:
+            if self.log_writer:
+                self.log_writer.writerow(csv_row(fields))
+                self.log_rows += 1
+                if self.log_rows % 1000 == 0:
+                    self.log_file.flush()
             self.gps_status = gps_status
             self.pkt_count += 1
             self.ts_us = ts
@@ -216,11 +246,28 @@ def main():
     info = fig.text(0.02, 0.98, '', va='top', family='monospace', fontsize=9)
     pps_text = fig.text(0.98, 0.98, '', va='top', ha='right', family='monospace',
                         fontsize=11, weight='bold')
-    fig.text(0.02, 0.02, "r: reset yaw/orientation   q: quit", fontsize=9, color='gray')
+    fig.text(0.02, 0.02, "r: reset yaw/orientation   l: start/stop CSV log   q: quit",
+             fontsize=9, color='gray')
+
+    log_button = Button(fig.add_axes((0.80, 0.015, 0.18, 0.05)), 'Start logging')
+    log_text = fig.text(0.78, 0.04, '', ha='right', va='center', family='monospace', fontsize=9)
+
+    def toggle_log(_=None):
+        if reader.log_file:
+            reader.stop_log()
+            log_button.label.set_text('Start logging')
+        else:
+            reader.start_log()
+            log_button.label.set_text('Stop logging')
+        fig.canvas.draw_idle()
+
+    log_button.on_clicked(toggle_log)
 
     def on_key(event):
         if event.key == 'r':
             reader.reset()
+        elif event.key == 'l':
+            toggle_log()
 
     fig.canvas.mpl_connect('key_press_event', on_key)
 
@@ -239,6 +286,9 @@ def main():
             crc_errors = reader.crc_errors
             pps_for = (ts_us - reader.pps_since_us) / 1e6 if reader.pps_since_us is not None else 0.0
             pps_losses = reader.pps_losses
+            logging = reader.log_file is not None
+            log_path = reader.log_path
+            log_rows = reader.log_rows
 
         R = rotation_matrix(q)
         verts = VERTICES @ R.T
@@ -269,6 +319,13 @@ def main():
         pps_text.set_text(f'{pps_line}\nlock lost {pps_losses}x')
         pps_text.set_color(pps_color)
 
+        if logging:
+            log_text.set_text(f'● REC {log_path}  {log_rows} rows')
+            log_text.set_color('#c0392b')
+        elif log_path:
+            log_text.set_text(f'saved {log_path}  {log_rows} rows')
+            log_text.set_color('gray')
+
         g = math.sqrt(sum(a * a for a in acc))
         info.set_text(
             f'{status}\n'
@@ -278,10 +335,11 @@ def main():
             f'temp  {temp:+.2f} °C\n'
             f'{clock}   {gps_status_text(gps)}\n'
             f'{rate:6.0f} Hz   {count} samples   CRC errors {crc_errors}')
-        return [box, info, pps_text] + axes_lines + axes_labels
+        return [box, info, pps_text, log_text] + axes_lines + axes_labels
 
     ani = animation.FuncAnimation(fig, update, interval=40, blit=False, cache_frame_data=False)
     plt.show()
+    reader.stop_log()
 
 
 if __name__ == '__main__':
